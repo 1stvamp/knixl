@@ -690,6 +690,11 @@ fn collect_sops_secrets(expr: &NixExpr, out: &mut BTreeSet<String>) {
         }
         NixExpr::Select(e, _) => collect_sops_secrets(e, out),
         NixExpr::List(items) => items.iter().for_each(|e| collect_sops_secrets(e, out)),
+        NixExpr::Interp(parts) => parts.iter().for_each(|p| {
+            if let knixl_ir::InterpPart::Expr(e) = p {
+                collect_sops_secrets(e, out)
+            }
+        }),
         NixExpr::AttrSet(m) => m.values().for_each(|e| collect_sops_secrets(e, out)),
         NixExpr::Apply(f, args) => {
             collect_sops_secrets(f, out);
@@ -818,6 +823,11 @@ fn collect_flake_inputs(expr: &NixExpr, out: &mut BTreeSet<String>) {
             collect_flake_inputs(e, out);
         }
         NixExpr::List(items) => items.iter().for_each(|e| collect_flake_inputs(e, out)),
+        NixExpr::Interp(parts) => parts.iter().for_each(|p| {
+            if let knixl_ir::InterpPart::Expr(e) = p {
+                collect_flake_inputs(e, out)
+            }
+        }),
         NixExpr::AttrSet(m) => m.values().for_each(|e| collect_flake_inputs(e, out)),
         NixExpr::Apply(f, args) => {
             collect_flake_inputs(f, out);

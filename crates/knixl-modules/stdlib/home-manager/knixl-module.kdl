@@ -1,4 +1,4 @@
-module name="home-manager" version="1.0.0" {
+module name="home-manager" version="1.1.0" {
     summary "home-manager for one user, with safe NixOS-module integration and a required stateVersion. Session variables are sourced only in home-manager-managed shells; display managers and non-login shells do not see them."
     claims-node "home-manager"
 
@@ -11,8 +11,12 @@ module name="home-manager" version="1.0.0" {
             arg "name" type="string" required=#true
             arg "value" type="string" required=#true
         }
-        child "program" type="string" repeated=#true \
-            doc="Enable programs.<name> for the user, e.g. program \"git\"."
+        child "program" repeated=#true \
+            doc="Enable programs.<name> for the user, e.g. program \"git\". from= takes its package from another flake input." {
+            arg "name" type="string" required=#true
+            prop "from" type="string" \
+                doc="A flake input declared in system {}, e.g. \"nixpkgs-unstable\": sets programs.<name>.package from it."
+        }
     }
 
     emit {
@@ -23,7 +27,10 @@ module name="home-manager" version="1.0.0" {
             set "home-manager.users.{name}.home.sessionVariables.{v.name}" "{v.value}"
         }
         for-each "p" in "program" {
-            set "home-manager.users.{name}.programs.{p}.enable" #true
+            set "home-manager.users.{name}.programs.{p.name}.enable" #true
+            when-set "p.from" {
+                set "home-manager.users.{name}.programs.{p.name}.package" (pkg)"{p.name}" from="{p.from}"
+            }
         }
     }
 }

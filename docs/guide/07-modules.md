@@ -9,7 +9,7 @@ For the exact fields any module accepts, run `knixl doc <node>` (or open **Brows
 | [`os`](#os) | Core machine settings: boot loader, kernel, time zone, locale, sysctls, nix settings, system packages. |
 | [`user`](#user) | A login user with groups and SSH keys. |
 | [`openssh`](#openssh) | A hardened SSH server. |
-| [`firewall`](#firewall) | Open ports, trusted interfaces, the nftables backend. |
+| [`firewall`](#firewall) | Open ports (on every interface or just one), rules for some sources only, trusted interfaces, the nftables backend. |
 | [`tailscale`](#tailscale) | Tailscale, with its auth key from a secret. |
 | [`package`](#package) | A package in `environment.systemPackages`. |
 | [`zfs`](#zfs) | ZFS support and pools. |
@@ -48,10 +48,11 @@ os {
     system-package "vim"
     session-variable "EDITOR"="vim"
     tmpfiles-rule "/var/lib/bench" type="d" mode="0755" user="wes" group="users"
+    tmpfiles-rule "/bin/bash" type="L+" package="bashInteractive" path="bin/bash"
 }
 ```
 
-`state-version` sets `system.stateVersion`; leave it out when `knixl.kdl` has a `system` block, which sets it for every host. `mutable-users #false` makes NixOS the only source of users and passwords. `kernel-param` adds a `boot.kernelParams` entry (repeatable), and `nix-channel #false` sets `nix.channel.enable = false` for a flake-only system.
+`state-version` sets `system.stateVersion`; leave it out when `knixl.kdl` has a `system` block, which sets it for every host. `mutable-users #false` makes NixOS the only source of users and passwords. `kernel-param` adds a `boot.kernelParams` entry (repeatable), and `nix-channel #false` sets `nix.channel.enable = false` for a flake-only system. A `tmpfiles-rule` takes its argument from `argument=`, or with `package=` from a package's store path: the second rule above links `/bin/bash` to `bin/bash` inside `bashInteractive`, for scripts that start with `#!/bin/bash`. Add `from="nixpkgs-unstable"` to take the package from another flake input, as with `package`.
 
 ## user
 
@@ -94,10 +95,19 @@ firewall {
     allowed-tcp-range from=1714 to=1764
     trusted-interface "tailscale0"
     allow-ping #false
+    interface "tailscale0" {
+        allowed-tcp-port 8765
+    }
+    allow iface="wlp0s20f3" saddr="192.168.4.0/22" proto="tcp" dport="3500-3509"
+    allow iface="wlp0s20f3" saddr="192.168.4.0/22" proto="udp" sport=1900
 }
 ```
 
 `nftables #true` switches the backend from iptables to nftables. Traffic on a `trusted-interface` bypasses the firewall entirely. `enable`, `allow-ping` and `log-refused-connections` take `#true` or `#false` and are only written when you set them. Ports opened here add to any opened by other modules, such as Tailscale's `open-firewall`.
+
+`interface` takes the same `allowed-*` children but opens them on that interface only, e.g. a port you'd like reachable over the tailnet and nowhere else.
+
+`allow` opens a port to some traffic only: from one interface (`iface`), from one address or network (`saddr`, IPv4 or IPv6), and by destination or source port (`dport`, `sport`, each a port or a range such as `"3500-3509"`, with `proto="tcp"` or `"udp"`). The second rule above lets SSDP replies in from the LAN, which come from port 1900. knixl checks each field and refuses anything that isn't a valid interface name, address or port, so a typo can't produce a broken rule. For a rule `allow` can't express, `extra-input-rules "<nft>"` adds raw nftables text as-is. Both need `nftables #true`, because NixOS ignores `extraInputRules` with the iptables backend.
 
 ## tailscale
 
@@ -264,10 +274,11 @@ home-manager "wes" state-version="24.11" {
     session-var "EDITOR" "nvim"
     program "git"
     program "fish"
+    program "mise" from="nixpkgs-unstable"
 }
 ```
 
-Manages one user's home with home-manager's NixOS module. `state-version` is required. Session variables only reach shells that home-manager manages. As with disko, home-manager's own NixOS module has to be part of the system: in a generated flake, add it as an input and list it in `oracle-modules`; with your own flake, import it there.
+Manages one user's home with home-manager's NixOS module. `state-version` is required. Session variables only reach shells that home-manager manages. `from=` on a `program` takes its package from another flake input declared in `system {}`, the same as `package ... from=`. As with disko, home-manager's own NixOS module has to be part of the system: in a generated flake, add it as an input and list it in `oracle-modules`; with your own flake, import it there.
 
 ## import
 

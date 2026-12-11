@@ -98,6 +98,7 @@ Each statement in `emit` writes NixOS options:
 
 - `set "<path>" <value>` sets one option. Parts of the path or value in braces are filled in from the node: `{user}` is the arg, `{f.id}` a field of the loop variable `f`.
 - `when-flag "<child>" { ... }` includes its statements only when that bool child is set.
+- `when-set "<lookup>" { ... }` includes its statements only when that optional field was given, e.g. `when-set "p.from"`.
 - `for-each "<var>" in "<child>" { ... }` repeats its statements for every instance of a repeated child.
 - `list "<path>" from "<child>" { set "<attr>" <value> ... }` builds a list of attribute sets, one per child; `list-opt` does the same but writes nothing when there are no children.
 - `when-config "<condition>" { ... }` wraps its options in `lib.mkIf`, for a condition only known when Nix evaluates the system (e.g. `"config.services.postgresql.enable"`).
@@ -107,6 +108,7 @@ Values can be literals (`#true`, `16`, `"text"`), strings with `{lookups}` in th
 - `(collect)"<child>"` makes a list from a repeated child's values. `(collect-opt)` is the same but leaves the option out when the list would be empty, which keeps the NixOS default.
 - `(list)"a" "b"` writes a list of the values that follow it on the line, e.g. `(list)"/mnt/{share.tag}"` for an option that wants a list even when there's only one entry.
 - `(scalar)"{lookup}"` writes a bool or number as itself, where a plain `"{lookup}"` would make it a string.
+- `(pkg)"{lookup}"` writes a package reference, `pkgs.<name>`. Add `from="{lookup}"` to the `set` to take the package from another flake input declared in `system {}`, the way `package from=` does.
 - `(secret)"<name>"` points at a decrypted secret's path (see [Secrets, installers and images](12-secrets-and-images.md)).
 - `(indent-str)#""" ... """#` writes a multi-line Nix string.
 
@@ -114,7 +116,7 @@ The template grammar in the design specs ([knixl.dev/design/template-grammar](/d
 
 ## What a declarative module can't do
 
-Templates deliberately stay simple. They can't compute one option from several inputs, build attribute sets with arbitrary keys several levels deep, or emit references to packages (`pkgs.zlib`; a lookup always becomes a string). When a module needs one of those, the options are a hand-written module brought in with [`import`](09-escape-hatches.md#a-whole-module-import), or a built-in module written in Rust as part of knixl itself.
+Templates deliberately stay simple. They can't compute one option from several inputs, or build attribute sets with arbitrary keys several levels deep. When a module needs one of those, the options are a hand-written module brought in with [`import`](09-escape-hatches.md#a-whole-module-import), or a built-in module written in Rust as part of knixl itself.
 
 ## Validation while you write
 

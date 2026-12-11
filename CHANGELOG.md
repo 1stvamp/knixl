@@ -13,6 +13,20 @@ see `docs/release-changelog.md` for how each entry is written.
   `nix.channel.enable`, so a flake-only system can turn channels off with `nix-channel #false`
   (#152, #158).
 - `knixl doc` with no node lists every node the project can use, each with its summary (#160).
+- `firewall` takes `interface "<name>" { ... }` for ports open on one interface only, `allow` for
+  checked accept rules restricted by interface, source address and source or destination port,
+  and `extra-input-rules` for raw nftables text (#153).
+- `tmpfiles-rule` takes `package=` (with optional `path=` and `from=`), so a rule can point at
+  a package's store path, e.g. `L+ /bin/bash` to `bashInteractive`'s `bin/bash` (#154).
+- `home-manager`'s `program` takes `from=`, which sets `programs.<name>.package` from another
+  flake input (home-manager module 1.1.0) (#159).
+- Declarative modules can write package references: `(pkg)"{lookup}"`, optionally with `from=`
+  on the `set`, and a `when-set "<lookup>" { ... }` block for optional fields (#159).
+
+### Changed
+- `firewall` is now a built-in module (version 1.1.0), so it can check the fields of an `allow`
+  rule before writing them. Its existing children produce the same output as before. A local
+  module claiming `firewall` is now shadowed by the built-in.
 
 ## [1.11.3] - 2026-11-25
 

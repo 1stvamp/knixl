@@ -6,10 +6,11 @@ use std::path::PathBuf; // camino::Utf8PathBuf is nicer here; std for the sketch
 pub enum NixExpr {
     Bool(bool),
     Int(i128),
-    Float(f64),        // non-finite rejected at lower() time: Nix has no inf/nan
-    Str(String),       // emitter owns escaping
-    IndentStr(String), // '' ... '' block, for multi-line config blobs
-    Path(PathBuf),     // relative (./x) vs absolute is load-bearing in Nix
+    Float(f64),              // non-finite rejected at lower() time: Nix has no inf/nan
+    Str(String),             // emitter owns escaping
+    IndentStr(String),       // '' ... '' block, for multi-line config blobs
+    Interp(Vec<InterpPart>), // "lit${expr}lit": the only way a store path lands in a string
+    Path(PathBuf),           // relative (./x) vs absolute is load-bearing in Nix
     Null,
     Ref(String),                       // bare var: config, lib, pkgs
     Select(Box<NixExpr>, Vec<String>), // pkgs.hello -> Select(Ref("pkgs"), ["hello"])
@@ -25,6 +26,13 @@ pub enum NixExpr {
         body: Box<NixExpr>,
     },
     Raw(RawNix), // escape hatch: validated, then passed through verbatim
+}
+
+/// One piece of an interpolated string: literal text (escaped like `Str`) or a `${..}`.
+#[derive(Debug, Clone)]
+pub enum InterpPart {
+    Lit(String),
+    Expr(NixExpr),
 }
 
 /// Attribute key. The classifier decides bare vs quoted; the IR records intent.

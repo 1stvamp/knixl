@@ -151,6 +151,28 @@ fn prop_str(node: &KdlNode, key: &str) -> Option<String> {
 /// system = pkgs.stdenv.hostPlatform.system; })."<name>"`. A dotted name is quoted per segment
 /// (`."kdePackages"."kate"`), so it resolves the same as `pkgs.kdePackages.kate`. The pipeline
 /// adds `inputs` to the module's formals when it sees the reference.
+/// A package reference for nodes other than `package`: `pkgs.<name>`, or with `from` the
+/// same package from that flake input. A dotted name is a nested attr; a segment that is not a
+/// bare Nix identifier (e.g. `7zz`) is quoted.
+pub(crate) fn pkg_ref(name: &str, from: Option<&str>) -> Result<NixExpr, String> {
+    match from {
+        Some("nixpkgs") => Err("from=\"nixpkgs\" is the host's own pkgs: drop from=".into()),
+        Some(input) => Ok(input_pkg(input, name)),
+        None => Ok(NixExpr::Select(
+            Box::new(NixExpr::Ref("pkgs".into())),
+            name.split('.')
+                .map(|seg| {
+                    if knixl_ir::emit::is_bare_ident(seg) {
+                        seg.to_string()
+                    } else {
+                        format!("\"{}\"", knixl_ir::emit::escape_nix_str(seg))
+                    }
+                })
+                .collect(),
+        )),
+    }
+}
+
 fn input_pkg(input: &str, name: &str) -> NixExpr {
     let quoted = |s: &str| format!("\"{}\"", knixl_ir::emit::escape_nix_str(s));
     let mut args = std::collections::BTreeMap::new();

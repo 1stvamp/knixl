@@ -320,6 +320,33 @@ mod tests {
     }
 
     #[test]
+    fn home_manager_program_from_sets_the_package_only_when_given() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/stdlib/home-manager/knixl-module.kdl"
+        ))
+        .expect("read manifest");
+        let doc = src.parse::<kdl::KdlDocument>().expect("parse manifest");
+        let module = DeclarativeModule::from_kdl(&doc, std::path::Path::new("home-manager"))
+            .expect("from_kdl");
+        let n = node("home-manager \"wes\" state-version=\"24.11\" {\n    program \"git\"\n    program \"mise\" from=\"nixpkgs-unstable\"\n}");
+        let out = lower(&module, &n);
+        let user = "home-manager.users.\"wes\".programs";
+        assert!(find(&out, &format!("{user}.\"git\".enable")).is_some());
+        assert!(find(&out, &format!("{user}.\"git\".package")).is_none());
+        let Some(pkg) = find(&out, &format!("{user}.\"mise\".package")) else {
+            panic!("no mise package")
+        };
+        let mut w = knixl_ir::Writer::new();
+        knixl_ir::emit::emit_expr(&mut w, pkg);
+        let text = w.into_string();
+        assert!(
+            text.starts_with("(import inputs.\"nixpkgs-unstable\"") && text.ends_with(").\"mise\""),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn web_service_expands_the_manifest() {
         let module = load_web_service();
         assert_eq!(module.node_name(), "web-service");
@@ -435,6 +462,28 @@ mod tests {
             .err()
             .unwrap();
         assert!(format!("{err}").contains("not a scalar"), "got: {err}");
+    }
+
+    #[test]
+    fn pkg_from_and_when_set_are_checked_at_load() {
+        for (emit, want) in [
+            (
+                "set \"a\" \"x\" from=\"{tool}\"",
+                "only goes with a (pkg) value",
+            ),
+            (
+                "when-set \"missing\" {\n    set \"a\" #true\n}",
+                "unknown binding",
+            ),
+            ("set \"a\" (pkg)\"{missing}\"", "unknown binding"),
+        ] {
+            let manifest = format!("module name=\"bad\" version=\"0.1.0\" {{\n    claims-node \"bad\"\n    schema {{\n        prop \"tool\" type=\"string\"\n    }}\n    emit {{\n        {emit}\n    }}\n}}");
+            let doc = manifest.parse::<kdl::KdlDocument>().unwrap();
+            let err = DeclarativeModule::from_kdl(&doc, std::path::Path::new("bad"))
+                .err()
+                .unwrap_or_else(|| panic!("{emit} should not load"));
+            assert!(format!("{err}").contains(want), "{emit}: {err}");
+        }
     }
 
     #[test]

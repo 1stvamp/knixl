@@ -5,7 +5,7 @@ use crate::{
     Child, LowerCtx, LowerError, LowerOutput, Module, ModuleId, NodeSchema, Unit, ValueTy,
 };
 use kdl::KdlNode;
-use knixl_ir::{Assignment, AttrKey, AttrPath, NixExpr};
+use knixl_ir::{Assignment, AttrKey, AttrPath, InterpPart, NixExpr};
 use knixl_kdl::{child_arg_str, children_named, first_arg_str};
 use std::collections::BTreeMap;
 
@@ -107,7 +107,7 @@ impl Module for Os {
 
         let mut rules: Vec<NixExpr> = Vec::new();
         for child in children_named(node, "tmpfiles-rule") {
-            rules.push(s(&tmpfiles_line(child)?));
+            rules.push(tmpfiles_line(child)?);
         }
         if !rules.is_empty() {
             units.push(unit_default(assign(
@@ -253,7 +253,7 @@ fn collect_prop_map(node: &KdlNode, name: &str) -> BTreeMap<String, kdl::KdlValu
 /// Compose one `systemd.tmpfiles.rules` line: `type path mode user group age argument`. Unset
 /// fields become `-`, which is tmpfiles' own "leave this to the default" marker, so the seven
 /// columns are always present and the line stays readable next to the KDL that produced it.
-fn tmpfiles_line(child: &KdlNode) -> Result<String, LowerError> {
+fn tmpfiles_line(child: &KdlNode) -> Result<NixExpr, LowerError> {
     let path = first_arg_str(child).ok_or_else(|| {
         LowerError::Other(
             "os: tmpfiles-rule needs a path argument, e.g. tmpfiles-rule \"/var/lib/x\" type=\"d\""
@@ -266,16 +266,40 @@ fn tmpfiles_line(child: &KdlNode) -> Result<String, LowerError> {
         ))
     })?;
     let field = |name: &str| opt_prop(child, name).unwrap_or_else(|| "-".into());
-    Ok([
+    let head = [
         ty,
-        path,
+        path.clone(),
         field("mode"),
         field("user"),
         field("group"),
         field("age"),
-        field("argument"),
     ]
-    .join(" "))
+    .join(" ");
+    let Some(package) = opt_prop(child, "package") else {
+        for key in ["path", "from"] {
+            if opt_prop(child, key).is_some() {
+                return Err(LowerError::Other(format!(
+                    "os: tmpfiles-rule \"{path}\": {key}= only goes with package="
+                )));
+            }
+        }
+        return Ok(s(&format!("{head} {}", field("argument"))));
+    };
+    if opt_prop(child, "argument").is_some() {
+        return Err(LowerError::Other(format!(
+            "os: tmpfiles-rule \"{path}\": package= and argument= cannot both be set: package= is the argument"
+        )));
+    }
+    let pkg_expr = crate::builtin::package::pkg_ref(&package, opt_prop(child, "from").as_deref())
+        .map_err(|e| LowerError::Other(format!("os: tmpfiles-rule \"{path}\": {e}")))?;
+    let mut parts = vec![
+        InterpPart::Lit(format!("{head} ")),
+        InterpPart::Expr(pkg_expr),
+    ];
+    if let Some(sub) = opt_prop(child, "path") {
+        parts.push(InterpPart::Lit(format!("/{}", sub.trim_start_matches('/'))));
+    }
+    Ok(NixExpr::Interp(parts))
 }
 
 fn opt_prop(node: &KdlNode, key: &str) -> Option<String> {
@@ -346,7 +370,7 @@ fn schema() -> NodeSchema {
             list_child(
                 "tmpfiles-rule",
                 ValueTy::Node,
-                "systemd.tmpfiles.rules entry: a path plus type= and optional mode=/user=/group=/age=/argument=. Repeatable.",
+                "systemd.tmpfiles.rules entry: a path plus type= and optional mode=/user=/group=/age=/argument=. package= (with optional path= and from=) makes the argument a package's store path, e.g. tmpfiles-rule \"/bin/bash\" type=\"L+\" package=\"bashInteractive\" path=\"bin/bash\". Repeatable.",
             ),
             list_child(
                 "experimental-feature",
@@ -617,6 +641,54 @@ mod tests {
         assert_eq!(line(0), "d /var/lib/bench 0755 wes users - -");
         assert_eq!(line(1), "d /tmp/scratch 1777 - - 10d -");
         assert_eq!(line(2), "L /etc/foo.conf - - - - /nix/store/x-foo.conf");
+    }
+
+    fn emitted(e: &NixExpr) -> String {
+        let mut w = knixl_ir::Writer::new();
+        knixl_ir::emit::emit_expr(&mut w, e);
+        w.into_string()
+    }
+
+    #[test]
+    fn a_tmpfiles_rule_can_point_at_a_package() {
+        let units = lower_ok(
+            "os {\n    tmpfiles-rule \"/bin/bash\" type=\"L+\" package=\"bashInteractive\" path=\"bin/bash\"\n    tmpfiles-rule \"/opt/py\" type=\"L+\" package=\"python3Packages.python\"\n    tmpfiles-rule \"/usr/bin/mise\" type=\"L+\" package=\"mise\" path=\"/bin/mise\" from=\"nixpkgs-unstable\"\n}",
+        );
+        let NixExpr::List(rules) = find(&units, "systemd.tmpfiles.rules").unwrap() else {
+            panic!("tmpfiles.rules is not a list")
+        };
+        assert_eq!(
+            emitted(&rules[0]),
+            r#""L+ /bin/bash - - - - ${pkgs.bashInteractive}/bin/bash""#
+        );
+        assert_eq!(
+            emitted(&rules[1]),
+            r#""L+ /opt/py - - - - ${pkgs.python3Packages.python}""#
+        );
+        let from = emitted(&rules[2]);
+        assert!(
+            from.starts_with(r#""L+ /usr/bin/mise - - - - ${(import inputs."nixpkgs-unstable""#)
+                && from.ends_with(r#")."mise"}/bin/mise""#),
+            "{from}"
+        );
+    }
+
+    #[test]
+    fn a_tmpfiles_package_conflicts_are_errors() {
+        for (rule, want) in [
+            ("package=\"bash\" argument=\"/x\"", "cannot both be set"),
+            ("path=\"bin/bash\"", "only goes with package="),
+            ("from=\"nixpkgs-unstable\"", "only goes with package="),
+            ("package=\"bash\" from=\"nixpkgs\"", "host's own pkgs"),
+        ] {
+            let src = format!("os {{\n    tmpfiles-rule \"/bin/bash\" type=\"L+\" {rule}\n}}");
+            let mut diags = Vec::new();
+            let mut ctx = LowerCtx::new(Scope { host: "nas".into() }, &mut diags, vec![]);
+            match Os::new().lower(&node(&src), &mut ctx) {
+                Err(e) => assert!(e.to_string().contains(want), "{rule}: {e}"),
+                Ok(_) => panic!("{rule} should be refused"),
+            }
+        }
     }
 
     #[test]

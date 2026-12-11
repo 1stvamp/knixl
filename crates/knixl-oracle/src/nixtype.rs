@@ -38,8 +38,8 @@ impl NixType {
             NixType::Bool => scalar(v, matches!(v, Bool(_)), "boolean"),
             NixType::Int => scalar(v, matches!(v, Int(_)), "integer"),
             NixType::Float => scalar(v, matches!(v, Float(_) | Int(_)), "floating point number"),
-            NixType::Str => scalar(v, matches!(v, Str(_) | IndentStr(_)), "string"),
-            NixType::Path => scalar(v, matches!(v, Path(_) | Str(_)), "path"),
+            NixType::Str => scalar(v, matches!(v, Str(_) | IndentStr(_) | Interp(_)), "string"),
+            NixType::Path => scalar(v, matches!(v, Path(_) | Str(_) | Interp(_)), "path"),
             NixType::Enum(variants) => match v {
                 Str(s) if variants.contains(s) => Ok(()),
                 Str(_) => Err(format!("one of {}", variants.join(", "))),
@@ -142,7 +142,16 @@ fn is_literal(v: &NixExpr) -> bool {
     use NixExpr::*;
     matches!(
         v,
-        Bool(_) | Int(_) | Float(_) | Str(_) | IndentStr(_) | Path(_) | Null | List(_) | AttrSet(_)
+        Bool(_)
+            | Int(_)
+            | Float(_)
+            | Str(_)
+            | IndentStr(_)
+            | Interp(_)
+            | Path(_)
+            | Null
+            | List(_)
+            | AttrSet(_)
     )
 }
 
@@ -322,6 +331,13 @@ mod tests {
         assert_eq!(split_top_level(desc, " or "), vec![desc.to_string()]);
         let _ = NixType::parse_description(desc);
         let _ = NixType::parse_description("null or 3×3 matrix of floating point numbers");
+    }
+
+    #[test]
+    fn an_interpolated_string_is_a_string() {
+        let e = NixExpr::Interp(vec![knixl_ir::InterpPart::Lit("x".into())]);
+        assert!(NixType::Str.accepts(&e).is_ok());
+        assert!(NixType::Bool.accepts(&e).is_err());
     }
 
     #[test]

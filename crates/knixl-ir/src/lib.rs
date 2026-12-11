@@ -8,5 +8,5 @@ pub mod hoist;
 pub mod module;
 
 pub use emit::{Emit, Writer};
-pub use expr::{AttrKey, AttrPath, Binding, Formals, NixExpr, Priority, RawNix};
+pub use expr::{AttrKey, AttrPath, Binding, Formals, InterpPart, NixExpr, Priority, RawNix};
 pub use module::{Assignment, ModuleRef, NixModule, Provenance};
