@@ -22,6 +22,10 @@ pub enum Stmt {
         cond: Vec<StrPart>,
         body: Vec<Stmt>,
     }, // runtime lib.mkIf off config.*
+    WhenSet {
+        lookup: Lookup,
+        body: Vec<Stmt>,
+    }, // generation-time gate: the lookup names an optional field that was given
     ForEach {
         var: String,
         source: String,
@@ -53,6 +57,10 @@ pub enum ValueTemplate {
     Secret(Vec<StrPart>), // (secret)"name" -> config.<backend>.secrets."name".path
     Scalar(Vec<StrPart>), // (scalar)"{x}" -> the bound scalar emitted as its native bool/int/string
     List(Vec<ValueTemplate>), // (list)"a" "b" -> [ "a" "b" ], each a plain bool/int/string
+    Pkg {
+        name: Vec<StrPart>,
+        from: Option<Vec<StrPart>>,
+    }, // (pkg)"{p}" -> pkgs.<p>; with `from="{i}"` on the set, that package from flake input i
 }
 
 pub enum StrPart {
@@ -257,6 +265,13 @@ impl EmitTemplate {
                         self.run(body, b, loops, cond, out, backend)?;
                     }
                 }
+                Stmt::WhenSet { lookup, body } => {
+                    // The load-time type-pass vouches for the lookup's shape, so an error here
+                    // only means the optional field is absent.
+                    if lookup.resolve(b, loops).is_ok() {
+                        self.run(body, b, loops, cond, out, backend)?;
+                    }
+                }
                 Stmt::WhenConfig { cond: parts, body } => {
                     let inner = interp_parts(parts, b, loops)?;
                     // Nested conditions conjoin: `lib.mkIf ((A) && (B)) ..`.
@@ -370,6 +385,15 @@ impl ValueTemplate {
                     ))
                 }
             },
+            ValueTemplate::Pkg { name, from } => {
+                let name = interp_parts(name, b, loops)?;
+                let from = from
+                    .as_ref()
+                    .map(|f| interp_parts(f, b, loops))
+                    .transpose()?;
+                crate::builtin::package::pkg_ref(&name, from.as_deref())
+                    .map_err(|e| LowerError::Other(format!("(pkg)\"{name}\": {e}")))?
+            }
             ValueTemplate::Secret(parts) => {
                 let name = interp_parts(parts, b, loops)?;
                 let prefix = match backend {
@@ -661,6 +685,20 @@ fn parse_stmt(n: &kdl::KdlNode) -> Result<Stmt, LowerError> {
             } else {
                 parse_value(value)?
             };
+            let value = match (value, n.get("from")) {
+                (v, None) => v,
+                (ValueTemplate::Pkg { name, .. }, Some(f)) => ValueTemplate::Pkg {
+                    name,
+                    from: Some(parse_str_parts(f.as_string().ok_or_else(|| {
+                        LowerError::Other("`set` from= needs a string".into())
+                    })?)),
+                },
+                (_, Some(_)) => {
+                    return Err(LowerError::Other(
+                        "`set` from= only goes with a (pkg) value".into(),
+                    ))
+                }
+            };
             Ok(Stmt::Set {
                 path: parse_path(path),
                 value,
@@ -671,6 +709,14 @@ fn parse_stmt(n: &kdl::KdlNode) -> Result<Stmt, LowerError> {
                 .ok_or_else(|| LowerError::Other("`when-flag` missing flag".into()))?;
             Ok(Stmt::WhenFlag {
                 flag,
+                body: parse_stmts(n.children())?,
+            })
+        }
+        "when-set" => {
+            let lookup = first_arg_str(n)
+                .ok_or_else(|| LowerError::Other("`when-set` missing lookup".into()))?;
+            Ok(Stmt::WhenSet {
+                lookup: Lookup(lookup.split('.').map(str::to_string).collect()),
                 body: parse_stmts(n.children())?,
             })
         }
@@ -776,6 +822,16 @@ fn parse_value(entry: &kdl::KdlEntry) -> Result<ValueTemplate, LowerError> {
                 .as_string()
                 .ok_or_else(|| LowerError::Other("secret needs a name string".into()))?;
             Ok(ValueTemplate::Secret(parse_str_parts(s)))
+        }
+        Some("pkg") => {
+            let s = entry
+                .value()
+                .as_string()
+                .ok_or_else(|| LowerError::Other("pkg needs a package name string".into()))?;
+            Ok(ValueTemplate::Pkg {
+                name: parse_str_parts(s),
+                from: None,
+            })
         }
         Some("scalar") => {
             let s = entry.value().as_string().ok_or_else(|| {
@@ -951,12 +1007,23 @@ fn check_stmts<'a>(
                             }
                         }
                     }
+                    ValueTemplate::Pkg { name, from } => {
+                        for part in name.iter().chain(from.iter().flatten()) {
+                            if let StrPart::Interp(lk) = part {
+                                expect_scalar(&lk.0, shapes, loops, errors);
+                            }
+                        }
+                    }
                     ValueTemplate::Bool(_) | ValueTemplate::Int(_) => {}
                 }
             }
             Stmt::WhenFlag { flag, body } => {
                 let segs: Vec<String> = flag.split('.').map(str::to_string).collect();
                 expect_scalar(&segs, shapes, loops, errors);
+                check_stmts(body, shapes, loops, errors);
+            }
+            Stmt::WhenSet { lookup, body } => {
+                expect_scalar(&lookup.0, shapes, loops, errors);
                 check_stmts(body, shapes, loops, errors);
             }
             Stmt::WhenConfig { cond, body } => {

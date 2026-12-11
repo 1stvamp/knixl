@@ -2,12 +2,13 @@
 
 The substitution grammar for declarative modules. Parsed once from a module's `emit { ... }` block into a small AST, then interpreted per-node against a bindings tree built from the validated input. Full types in `crates/knixl-modules/src/template.rs`.
 
-## Five statement forms
+## Statement forms
 
 Matching exactly the boundary in docs/03 (substitute, repeat-into-list, fold-into-list-of-attrsets, gate-on-flag, gate-at-runtime):
 
 - `set <path> <value>` : assign a value into an option path.
 - `when-flag "<flag>" { ... }` : generation-time gate on a bool input. Includes or drops its body.
+- `when-set "<lookup>" { ... }` : generation-time gate on an optional field. Includes its body only when the lookup (e.g. `p.from`) was given in the KDL; the lookup is dry-checked at load like any other.
 - `when-config "<cond>" { ... }` : runtime gate. Always emits its body, wrapping each assignment in `lib.mkIf (<cond>) <value>`. The condition is raw Nix off `config.*` with `{lookup}` interpolation (dry-checked at load like a `set` path); the Nix expression itself is opaque and unvalidated. Nested `when-config` conjoin: `(A) && (B)`.
 - `for-each "<var>" in "<repeated-child>" { ... }` : iterate a repeated child, binding `<var>` per item, in KDL source order.
 - `list "<path>" from "<repeated-child>" { set "<attr>" <value> ... }` : fold a repeated child into a list of attribute sets (`[ { ... } { ... } ]`) at `<path>`, one element per child in KDL source order. The child name is the loop binding (`from "network"` binds `{network.field}`). Each element is built from inner `set` statements (relative attr paths, so nested and quoted keys like `config."ipv4.address"` work), optionally gated by `when-flag` (generation-time) or `when-config` (which wraps that attr's value in `lib.mkIf`). Two inner sets writing the same path is an error. With no children it emits `[ ]`.
@@ -25,6 +26,7 @@ Matching exactly the boundary in docs/03 (substitute, repeat-into-list, fold-int
   which defaults to `[ 22 ]`). `(collect)` still emits `[ ]` when empty.
 - `(list)"a" "b" ...` : a literal list. The `(list)` value and every positional value after it on the `set` line become the elements, each a plain bool, int or interpolated string, so `set "...overlay.lowerdir" (list)"/mnt/shares/{s.tag}"` emits `[ "/mnt/shares/<tag>" ]`. Use it for a list-typed option whose elements come from one item rather than from a repeated child (that is `(collect)`).
 - `(secret)"name"` : a reference to a decrypted secret path, emitting `config.<backend>.secrets."name".path`. The name may interpolate bindings (e.g. `(secret)"{k.secret}"`). The backend is the project's `secrets backend=` setting (default sops-nix; the other value is agenix). knixl never sees the secret material: reference-only, no declaration and no name validation.
+- `(pkg)"{lookup}"` : a package reference, `pkgs.<name>`, with a dotted name as a nested attr (`"python3Packages.requests"`) and any segment that is not a bare Nix identifier quoted. A `from="{lookup}"` property on the same `set` takes the package from that flake input instead, emitting the same `(import inputs."<input>" { ... })."<name>"` form as `package from=` (ADR 0015), so the pipeline checks the input against `system {}` and adds `inputs` to the module's formals. `from=` on a `set` whose value is not `(pkg)` is a load error, and `from="nixpkgs"` is refused at generate. Pair it with `when-set` when `from=` is optional, e.g. `when-set "p.from" { set "...package" (pkg)"{p.name}" from="{p.from}" }`.
 - `(scalar)"{lookup}"` : emit a bound arg as its native Nix type (bool, int, or string), instead of stringifying it the way a plain `"{lookup}"` would. It takes exactly one `{interpolation}` and no surrounding literal text (anything else is an error). Use it to pass a user-chosen bool or int through faithfully, e.g. `set "boot.zfs.forceImportRoot" (scalar)"{f.value}"` where `value` is a `type="bool"` arg emits `false`, not `"false"`.
 
 ## Paths
@@ -206,6 +208,16 @@ programs.nix-ld.libraries = [
 
 The library list is the part worth having typed: it is per-host, discovered by running `ldd` against the actual binaries, and it is what you come back and edit. Libraries keep KDL source order.
 
+### firewall
+
+`firewall` claims the `firewall` node: the NixOS firewall. It started as a declarative stdlib module and became built-in at 1.1.0, because `allow` writes nftables text into `networking.firewall.extraInputRules` and every field of it has to be checked first (the template grammar has no way to check a value).
+
+Node shape: an optional `nftables` flag (the nftables backend; without it NixOS uses iptables), repeated `allowed-tcp-port <n>` and `allowed-udp-port <n>`, repeated `allowed-tcp-range from=<n> to=<n>` and `allowed-udp-range from=<n> to=<n>` (inclusive), repeated `trusted-interface "<name>"` (e.g. `"tailscale0"`, whose traffic bypasses the firewall), and at-most-one `enable <bool>`, `allow-ping <bool>` and `log-refused-connections <bool>` children. Repeated `interface "<name>" { ... }` takes the same four port children and writes them under `networking.firewall.interfaces."<name>"`. Repeated `allow iface= saddr= proto= dport= sport=` writes one accept rule per child, and repeated `extra-input-rules "<nft>"` is passed through unchecked; both go into `extraInputRules` in source order and need `nftables #true`, since NixOS only applies that option with the nftables backend.
+
+`allow` checks: `iface` is 1 to 15 letters, digits, `-`, `_` or `.`; `saddr` parses as an IPv4 or IPv6 address with an optional prefix length (IPv6 writes `ip6 saddr`); `proto` is `tcp` or `udp` and is required with a port; a port is 1 to 65535 and a range is `a-b` with `a < b`. An `allow` with no fields is refused, as it would accept everything.
+
+The first block of output (enable, nftables, the port lists, `trustedInterfaces`, `allowPing`, `logRefusedConnections`) is byte for byte what the 1.0.0 declarative module wrote. NixOS defaults `enable`, `allowPing` and `logRefusedConnections` to true, so the node leaves the firewall on unless `enable #false` says otherwise. Every list merges with what other modules open (e.g. tailscale's `open-firewall`).
+
 ## Declarative modules shipped with knixl
 
 These are authored in the grammar above, not in Rust. They are embedded in the binary from `crates/knixl-modules/stdlib/<name>/knixl-module.kdl` (the stdlib), so they are available in any project with no local files. A project can still shadow one by dropping a `modules/<name>/knixl-module.kdl` of its own.
@@ -234,15 +246,9 @@ It sets `services.openssh.enable = true`, forces `PasswordAuthentication`/`KbdIn
 
 The module sets `services.tailscale.enable = true`, sets `services.tailscale.openFirewall = true` when `open-firewall` is given, collects `up-flag` children into `services.tailscale.extraUpFlags` and `set-flag` children into `services.tailscale.extraSetFlags` (NixOS runs these in a `tailscaled-set` unit after the daemon starts, so they apply to an already logged-in node, which `up` flags do not), and wires the `auth-key` secret reference to `services.tailscale.authKeyFile`. If no `auth-key` is declared, `authKeyFile` is not set, leaving interactive login as the fallback.
 
-### firewall
-
-`firewall` claims the `firewall` node: the NixOS firewall. Node shape: an optional `nftables` flag (the nftables backend; without it NixOS uses iptables), repeated `allowed-tcp-port <n>` and `allowed-udp-port <n>`, repeated `allowed-tcp-range from=<n> to=<n>` and `allowed-udp-range from=<n> to=<n>` (inclusive), repeated `trusted-interface "<name>"` (e.g. `"tailscale0"`, whose traffic bypasses the firewall), and at-most-one `enable <bool>`, `allow-ping <bool>` and `log-refused-connections <bool>` children.
-
-It sets `networking.nftables.enable = true` when `nftables` is given, collects ports into `networking.firewall.allowedTCPPorts`/`allowedUDPPorts` and interfaces into `trustedInterfaces` (each omitted when empty), folds the ranges into `allowedTCPPortRanges`/`allowedUDPPortRanges` (via `list-opt`, so omitted when empty), and sets `enable`, `allowPing` and `logRefusedConnections` via `(scalar)` only when given. NixOS defaults all three to true, so the node leaves the firewall on unless `enable #false` says otherwise. Every list merges with what other modules open (e.g. tailscale's `open-firewall`).
-
 ### home-manager
 
-`home-manager` claims the `home-manager` node and configures home-manager for one user (as a NixOS module). Node shape: `home-manager "<user>" state-version="<rel>"` with repeated `session-var "<name>" "<value>"` and `program "<name>"` children. Each `program` child enables `programs.<name>`.
+`home-manager` claims the `home-manager` node and configures home-manager for one user (as a NixOS module). Node shape: `home-manager "<user>" state-version="<rel>"` with repeated `session-var "<name>" "<value>"` and `program "<name>" [from="<input>"]` children. Each `program` child enables `programs.<name>`; with `from=` it also sets `programs.<name>.package` to that package from the named flake input (via `when-set` and `(pkg)`), and without it the output is what 1.0.0 wrote.
 
 The module sets `home.stateVersion` (required), collects `session-var` children into `home.sessionVariables` (sourced only in home-manager-managed shells; display managers and non-login shells do not see them), and always sets `useUserPackages` and `useGlobalPkgs` to true for safe NixOS integration. It never emits `nix.gc` or `nix.settings` (left to NixOS). In v1, only one `home-manager` node per host is supported; multi-user and `home.packages` are follow-ups.
 

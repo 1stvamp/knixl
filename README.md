@@ -109,7 +109,7 @@ From there, add modules to the host and regenerate. [Your first host](https://kn
 Modules for the common ground are built in, so there's nothing to install or copy before you use them:
 
 - **os**: boot loader, kernel, time zone, locale, sysctls, nix settings, system packages, tmpfiles rules.
-- **user**, **openssh**, **firewall**, **tailscale**: users with SSH keys, a hardened SSH server, open ports and trusted interfaces, and Tailscale with its auth key from a secret.
+- **user**, **openssh**, **firewall**, **tailscale**: users with SSH keys, a hardened SSH server, open ports, trusted interfaces and source-restricted rules, and Tailscale with its auth key from a secret.
 - **disko**, **zfs**: declarative disk layouts (GPT, LUKS, swap, ZFS pools) and ZFS support.
 - **web-service**, **security-headers**, **postgres**, **backups**: an nginx reverse proxy with TLS, shared security headers, PostgreSQL, and restic backups.
 - **incus**, **guest**: an Incus host, and NixOS containers configured with knixl modules.

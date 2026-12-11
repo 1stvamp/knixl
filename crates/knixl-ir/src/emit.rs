@@ -1,7 +1,7 @@
 //! The emitter. Deliberately not pretty: it produces structurally correct, stable Nix,
 //! and a pinned nixfmt (knixl-nix) owns final layout. Only post-format text is hashed.
 
-use crate::expr::{AttrKey, AttrPath, Formals, NixExpr, Priority, RawNix};
+use crate::expr::{AttrKey, AttrPath, Formals, InterpPart, NixExpr, Priority, RawNix};
 use crate::module::{Assignment, NixModule, Provenance};
 use std::fmt::Write;
 
@@ -89,6 +89,30 @@ fn emit_at(w: &mut Writer, e: &NixExpr, pos: Position) {
             w.push("\"");
         }
         NixExpr::IndentStr(s) => emit_indent_str(w, s), // '' ... '' with ''${ escaping
+        NixExpr::Interp(parts) => {
+            w.push("\"");
+            for (i, part) in parts.iter().enumerate() {
+                match part {
+                    InterpPart::Lit(text) => {
+                        let mut lit = escape_nix_str(text);
+                        // A literal `$` right before `${` would read as the `$${` escape.
+                        if lit.ends_with('$')
+                            && matches!(parts.get(i + 1), Some(InterpPart::Expr(_)))
+                        {
+                            lit.pop();
+                            lit.push_str("\\$");
+                        }
+                        w.push(&lit);
+                    }
+                    InterpPart::Expr(e) => {
+                        w.push("${");
+                        emit_at(w, e, Position::Top);
+                        w.push("}");
+                    }
+                }
+            }
+            w.push("\"");
+        }
         NixExpr::Ref(id) => w.push(id),
         NixExpr::Path(p) => w.push(&p.display().to_string()),
         NixExpr::Select(base, path) => {
@@ -345,7 +369,7 @@ fn emit_key(w: &mut Writer, k: &AttrKey) {
 }
 
 /// A Nix bare attribute name: `[A-Za-z_][A-Za-z0-9_'-]*`. Anything else must be quoted.
-fn is_bare_ident(s: &str) -> bool {
+pub fn is_bare_ident(s: &str) -> bool {
     let mut chars = s.chars();
     match chars.next() {
         Some(c) if c.is_ascii_alphabetic() || c == '_' => {}
@@ -557,6 +581,23 @@ mod tests {
     #[test]
     fn escape_control_chars() {
         assert_eq!(escape_nix_str("a\nb\tc\rd"), r"a\nb\tc\rd");
+    }
+
+    #[test]
+    fn interp_escapes_literals_and_splices_expressions() {
+        let bash = NixExpr::Select(Box::new(NixExpr::Ref("pkgs".into())), vec!["bash".into()]);
+        let e = NixExpr::Interp(vec![
+            InterpPart::Lit("L+ \"${x}\" ".into()),
+            InterpPart::Expr(bash.clone()),
+            InterpPart::Lit("/bin/bash".into()),
+        ]);
+        assert_eq!(
+            capture(|w| emit_expr(w, &e)),
+            r#""L+ \"\${x}\" ${pkgs.bash}/bin/bash""#
+        );
+        // A literal `$` before a splice must not merge into the `$${` escape.
+        let e = NixExpr::Interp(vec![InterpPart::Lit("a$".into()), InterpPart::Expr(bash)]);
+        assert_eq!(capture(|w| emit_expr(w, &e)), r#""a\$${pkgs.bash}""#);
     }
 
     // ---- emit_indent_str ----
