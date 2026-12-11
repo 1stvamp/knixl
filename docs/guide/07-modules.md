@@ -39,17 +39,19 @@ os {
     locale "en_GB.UTF-8"
     sysctl "net.ipv4.ip_forward"=1 "vm.swappiness"=10
     kernel-module "br_netfilter"
+    kernel-param "xe.enable_psr=0"
     experimental-feature "nix-command"
     experimental-feature "flakes"
     trusted-user "wes"
     nix-setting "max-jobs"=4
+    nix-channel #false
     system-package "vim"
     session-variable "EDITOR"="vim"
     tmpfiles-rule "/var/lib/bench" type="d" mode="0755" user="wes" group="users"
 }
 ```
 
-`state-version` sets `system.stateVersion`; leave it out when `knixl.kdl` has a `system` block, which sets it for every host. `mutable-users #false` makes NixOS the only source of users and passwords.
+`state-version` sets `system.stateVersion`; leave it out when `knixl.kdl` has a `system` block, which sets it for every host. `mutable-users #false` makes NixOS the only source of users and passwords. `kernel-param` adds a `boot.kernelParams` entry (repeatable), and `nix-channel #false` sets `nix.channel.enable = false` for a flake-only system.
 
 ## user
 

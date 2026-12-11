@@ -71,14 +71,21 @@ pub(crate) fn print_migration_notes(plan: &Plan, registry: &knixl_modules::Regis
     }
 }
 
-pub(crate) fn print_doc(registry: &knixl_modules::Registry, node: &str) -> Code {
+pub(crate) fn print_doc(registry: &knixl_modules::Registry, node: Option<&str>) -> Code {
+    let Some(node) = node else {
+        let width = registry.entries().map(|(n, _)| n.len()).max().unwrap_or(0);
+        for (name, m) in registry.entries() {
+            println!("{name:<width$}  {}", m.schema().summary);
+        }
+        return Code::Clean;
+    };
     match registry.get(node) {
         Some(m) => {
             print!("{}", m.schema().render_doc(node));
             Code::Clean
         }
         None => {
-            eprintln!("no module claims node `{node}`");
+            eprintln!("no module claims node `{node}`; run `knixl doc` to list them");
             Code::Clean
         }
     }

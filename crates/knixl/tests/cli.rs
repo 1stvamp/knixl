@@ -162,6 +162,28 @@ fn doc_prints_a_typed_reference() {
 }
 
 #[test]
+fn doc_without_a_node_lists_every_node_with_its_summary() {
+    let root = temp_project("doc-list");
+    let out = knixl(&root, &["doc"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let os = stdout
+        .lines()
+        .find(|l| l.starts_with("os "))
+        .unwrap_or_else(|| panic!("no os line: {stdout}"));
+    assert!(os.contains("Core host configuration"), "{os}");
+    assert!(
+        stdout.lines().any(|l| l.starts_with("web-service ")),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn check_exits_regen_pending_when_nothing_is_generated() {
     let root = temp_project("check");
     let out = knixl(&root, &["check"]);

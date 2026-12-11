@@ -8,6 +8,12 @@ see `docs/release-changelog.md` for how each entry is written.
 
 ## [Unreleased]
 
+### Added
+- `os` takes `kernel-param` for `boot.kernelParams` (repeatable) and `nix-channel` for
+  `nix.channel.enable`, so a flake-only system can turn channels off with `nix-channel #false`
+  (#152, #158).
+- `knixl doc` with no node lists every node the project can use, each with its summary (#160).
+
 ## [1.11.3] - 2026-11-25
 
 A clearer version skew error, and knixl.dev as the crates.io homepage.
