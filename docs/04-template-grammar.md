@@ -208,6 +208,18 @@ programs.nix-ld.libraries = [
 
 The library list is the part worth having typed: it is per-host, discovered by running `ldd` against the actual binaries, and it is what you come back and edit. Libraries keep KDL source order.
 
+### service
+
+`service` claims the `service` node: a program run as a systemd service at boot. It is built-in because `ExecStart` usually needs a package's store path, spliced into the command as `"${pkgs.<name>}/<exec>"` (an interpolated string, which the declarative grammar cannot write). Node shape: `service "<name>" exec="<command>" [package="<attr>" [from="<input>"]]` with optional `description`, repeated `after` (each also added to `wants`), repeated `environment NAME="value"`, `restart` (default `"on-failure"`), `dynamic-user` or `user` (not both), `state-directory`, `runtime-directory`, repeated `supplementary-group` and repeated `capability` (`AmbientCapabilities`). It always sets `wantedBy = [ "multi-user.target" ]`. Without `package=`, `exec` must be an absolute path.
+
+### resolved
+
+`resolved` claims the `resolved` node: systemd-resolved. It is built-in because each `delegate` holds its own list of domains, a nested repetition the single-level grammar cannot express. The node's presence sets `services.resolved.enable = true`. Repeated `delegate "<name>" dns="<server>" { domain "<domain>" ... }` writes `services.resolved.dnsDelegates."<name>".Delegate = { DNS = ...; Domains = [ ... ]; }` (dns-delegate files, systemd 258 or later), domains in source order. A delegate without `dns=` or without a domain is refused.
+
+### ssh-client
+
+`ssh-client` claims the `ssh-client` node: per-host ssh client options. It is built-in because each `host` holds its own options, and the text goes into `programs.ssh.extraConfig`, so it is checked before it is written. Repeated `host "<pattern>" ... { <Option> <value> ... }` writes one `Host <patterns>` block per child, then one indented `<Option> <values>` line per child node, in source order. Option names must be letters and digits; values are strings or integers with no control characters or quotes, so a value cannot end the line and start a new block.
+
 ### firewall
 
 `firewall` claims the `firewall` node: the NixOS firewall. It started as a declarative stdlib module and became built-in at 1.1.0, because `allow` writes nftables text into `networking.firewall.extraInputRules` and every field of it has to be checked first (the template grammar has no way to check a value).

@@ -21,6 +21,9 @@ For the exact fields any module accepts, run `knixl doc <node>` (or open **Brows
 | [`incus`](#incus) | An Incus container and VM host. |
 | [`guest`](#guest) | A NixOS container running on the host. |
 | [`nix-ld`](#nix-ld) | Running prebuilt, dynamically linked binaries. |
+| [`service`](#service) | Running a program as a systemd service. |
+| [`resolved`](#resolved) | systemd-resolved, with some domains sent to their own DNS server. |
+| [`ssh-client`](#ssh-client) | ssh client options for some hosts. |
 | [`home-manager`](#home-manager) | home-manager for one user. |
 | [`import`](#import), [`raw-nix`](#raw-nix) | Escape hatches for Nix knixl doesn't model. |
 
@@ -266,6 +269,45 @@ nix-ld {
 ```
 
 Lets binaries built for other Linux distributions (a downloaded release binary, a rustup toolchain) run on NixOS, by providing the libraries they expect. List what they need; `ldd` on the binary tells you.
+
+## service
+
+```kdl
+service "my-proxy" package="my-proxy" exec="bin/my-proxy --listen 127.0.0.1:8080" {
+    after "network-online.target"
+    environment RUST_LOG="info"
+    dynamic-user #true
+    state-directory "my-proxy"
+    capability "CAP_NET_BIND_SERVICE"
+}
+```
+
+Runs a program as a systemd service that starts at boot and restarts when it fails. With `package=`, `exec` is relative to that package, so the example runs `${pkgs.my-proxy}/bin/my-proxy`; `from=` takes the package from another flake input, as with `package`. Without `package=`, `exec` has to be an absolute path. `dynamic-user #true` runs it as a throwaway user systemd makes for it, or `user "<name>"` runs it as an existing one. `state-directory` and `runtime-directory` give it a directory under `/var/lib` or `/run` that it owns, `supplementary-group` adds groups, `capability` grants ambient capabilities, and `restart` changes the default `"on-failure"`. For anything else in the unit, add to `systemd.services.<name>` with [`raw-nix`](09-escape-hatches.md).
+
+## resolved
+
+```kdl
+resolved {
+    delegate "tailnet" dns="127.0.0.1" {
+        domain "~example.ts.net"
+        domain "~internal.example.com"
+    }
+}
+```
+
+Turns on systemd-resolved. Each `delegate` writes a dns-delegate file (systemd 258 or later), which sends lookups for its domains to its own DNS server: here, names under `example.ts.net` and `internal.example.com` go to a resolver on 127.0.0.1 and everything else goes to the usual servers. A `~` in front of a domain makes it a routing domain only, so it isn't added to the search list.
+
+## ssh-client
+
+```kdl
+ssh-client {
+    host "github.com" "type40" {
+        KexAlgorithms "mlkem768x25519-sha256,sntrup761x25519-sha512"
+    }
+}
+```
+
+Writes `Host` blocks into the system-wide ssh client config (`programs.ssh.extraConfig`). A `host` takes one or more patterns, and each child inside it is an ssh_config option with its values, written as-is (see `man ssh_config`). The example only offers post-quantum key exchange to those two hosts, so a downgrade to a classical one fails instead.
 
 ## home-manager
 
