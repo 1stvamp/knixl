@@ -95,6 +95,16 @@ impl Module for Os {
             )));
         }
 
+        let params: Vec<String> = children_named(node, "kernel-param")
+            .filter_map(first_arg_str)
+            .collect();
+        if !params.is_empty() {
+            units.push(unit_default(assign(
+                idents(&["boot", "kernelParams"]),
+                NixExpr::List(params.iter().map(|p| s(p)).collect()),
+            )));
+        }
+
         let mut rules: Vec<NixExpr> = Vec::new();
         for child in children_named(node, "tmpfiles-rule") {
             rules.push(s(&tmpfiles_line(child)?));
@@ -113,6 +123,12 @@ impl Module for Os {
             units.push(unit_default(assign(
                 idents(&["i18n", "defaultLocale"]),
                 s(&loc),
+            )));
+        }
+        if let Some(b) = child_bool(node, "nix-channel") {
+            units.push(unit_default(assign(
+                idents(&["nix", "channel", "enable"]),
+                NixExpr::Bool(b),
             )));
         }
         if let Some(b) = child_bool(node, "mutable-users") {
@@ -307,6 +323,11 @@ fn schema() -> NodeSchema {
             node_child("timezone", ValueTy::Str, "time.timeZone."),
             node_child("locale", ValueTy::Str, "i18n.defaultLocale."),
             node_child("mutable-users", ValueTy::Bool, "users.mutableUsers."),
+            node_child(
+                "nix-channel",
+                ValueTy::Bool,
+                "nix.channel.enable; #false for a flake-only system.",
+            ),
             list_child(
                 "sysctl",
                 ValueTy::Node,
@@ -316,6 +337,11 @@ fn schema() -> NodeSchema {
                 "kernel-module",
                 ValueTy::Str,
                 "boot.kernelModules entry, e.g. \"br_netfilter\". Repeatable.",
+            ),
+            list_child(
+                "kernel-param",
+                ValueTy::Str,
+                "boot.kernelParams entry, e.g. \"xe.enable_psr=0\". Repeatable.",
             ),
             list_child(
                 "tmpfiles-rule",
@@ -407,6 +433,7 @@ mod tests {
             "timezone \"UTC\"",
             "locale \"en_GB.UTF-8\"",
             "mutable-users #false",
+            "nix-channel #false",
         ] {
             let src = format!("os {{\n    {child}\n    {child}\n}}");
             let errs = Os::new().schema().validate(&node(&src)).unwrap_err();
@@ -536,6 +563,27 @@ mod tests {
         };
         assert!(matches!(&mods[0], NixExpr::Str(s) if s == "br_netfilter"));
         assert!(matches!(&mods[1], NixExpr::Str(s) if s == "overlay"));
+    }
+
+    #[test]
+    fn kernel_params_lower_to_a_string_list_in_source_order() {
+        let units = lower_ok(
+            "os {\n    kernel-param \"xe.enable_psr=0\"\n    kernel-param \"xe.enable_panel_replay=0\"\n}",
+        );
+        let NixExpr::List(params) = find(&units, "boot.kernelParams").unwrap() else {
+            panic!("kernelParams is not a list")
+        };
+        assert!(matches!(&params[0], NixExpr::Str(s) if s == "xe.enable_psr=0"));
+        assert!(matches!(&params[1], NixExpr::Str(s) if s == "xe.enable_panel_replay=0"));
+    }
+
+    #[test]
+    fn nix_channel_false_disables_channels() {
+        let units = lower_ok("os {\n    nix-channel #false\n}");
+        assert!(matches!(
+            find(&units, "nix.channel.enable"),
+            Some(NixExpr::Bool(false))
+        ));
     }
 
     #[test]

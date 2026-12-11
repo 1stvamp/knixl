@@ -48,9 +48,9 @@ Review and apply version changes: a new knixl or module version, a host's new `n
 - `--if-security`: with `--refresh`, only refresh if the update fixes a CVE. `--min-severity <low|medium|high|critical>` raises the bar.
 - `--keep <package>=<pattern>`: with `--refresh`, move only as far as keeps the package's version matching the pattern (e.g. `curl=8.19.*`), among official channel releases. Repeatable.
 
-### `knixl doc <node>`
+### `knixl doc [node]`
 
-Print what a module accepts: its arguments, properties and children, with types and descriptions.
+Print what a module accepts: its arguments, properties and children, with types and descriptions. Without a node, list every node the project can use (built-in, stdlib and your own modules), each with its one-line summary.
 
 ### `knixl install <package>`
 

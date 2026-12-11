@@ -116,7 +116,7 @@ Modules for the common ground are built in, so there's nothing to install or cop
 - **home-manager**, **nix-ld**, **package**: home-manager for a user, running prebuilt binaries, and packages (with version pins, or from another flake input).
 - **raw-nix** and **import**: for the Nix no module covers.
 
-`knixl doc <node>` prints what any of them accepts. [Using modules](https://knixl.dev/guide/modules/) has an example of each, and you can [write your own](https://knixl.dev/guide/writing-modules/) as a short KDL file.
+`knixl doc <node>` prints what any of them accepts, and `knixl doc` on its own lists them. [Using modules](https://knixl.dev/guide/modules/) has an example of each, and you can [write your own](https://knixl.dev/guide/writing-modules/) as a short KDL file.
 
 knixl can also write the `flake.nix` that builds your machines (so `nixos-rebuild switch --flake` works straight away), installer ISOs, and NixOS images for Incus. See [From KDL to a running machine](https://knixl.dev/guide/running-machine/).
 

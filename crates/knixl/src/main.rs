@@ -98,8 +98,8 @@ enum Cmd {
     },
     /// Show what a module accepts: its arguments, properties and children.
     Doc {
-        /// The node name, e.g. openssh.
-        node: String,
+        /// The node name, e.g. openssh. Leave it out to list every node.
+        node: Option<String>,
     },
     /// Add a package to a host, check it with Nix, and regenerate.
     Install {
@@ -703,7 +703,7 @@ fn dispatch() -> Code {
     // someone reading the reference they need to fix it (#108).
     if let Cmd::Doc { node } = &cli.cmd {
         return match knixl_pipeline::gather::doc_registry(&discover_root()) {
-            Ok(registry) => print_doc(&registry, node),
+            Ok(registry) => print_doc(&registry, node.as_deref()),
             Err(e) => {
                 eprintln!("knixl: {e}");
                 gather_error_code(&e)
