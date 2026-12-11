@@ -11,6 +11,9 @@ pub mod os;
 pub mod package;
 pub mod postgres;
 pub mod raw_nix;
+pub mod resolved;
+pub mod service;
+pub mod ssh_client;
 
 use crate::Registry;
 
@@ -28,5 +31,8 @@ pub fn register_builtins(reg: &mut Registry) {
     let _ = reg.register(Box::new(nix_ld::NixLd::new()));
     let _ = reg.register(Box::new(import::Import::new()));
     let _ = reg.register(Box::new(firewall::Firewall::new()));
+    let _ = reg.register(Box::new(resolved::Resolved::new()));
+    let _ = reg.register(Box::new(service::Service::new()));
+    let _ = reg.register(Box::new(ssh_client::SshClient::new()));
     // ... more as they land.
 }

@@ -20,6 +20,10 @@ see `docs/release-changelog.md` for how each entry is written.
   a package's store path, e.g. `L+ /bin/bash` to `bashInteractive`'s `bin/bash` (#154).
 - `home-manager`'s `program` takes `from=`, which sets `programs.<name>.package` from another
   flake input (home-manager module 1.1.0) (#159).
+- `service` runs a program as a systemd service started at boot, with `package=` to run it
+  from a package's store path (#156).
+- `resolved` turns on systemd-resolved and writes dns-delegate files with `delegate` (#155).
+- `ssh-client` writes per-host ssh client options as `Host` blocks (#157).
 - Declarative modules can write package references: `(pkg)"{lookup}"`, optionally with `from=`
   on the `set`, and a `when-set "<lookup>" { ... }` block for optional fields (#159).
 
