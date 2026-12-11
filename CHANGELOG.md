@@ -8,6 +8,12 @@ see `docs/release-changelog.md` for how each entry is written.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-11
+
+Settings that used to need raw-nix: firewall rules by interface and source, package references
+in tmpfiles rules and home-manager programs, and new `service`, `resolved` and `ssh-client`
+modules.
+
 ### Added
 - `os` takes `kernel-param` for `boot.kernelParams` (repeatable) and `nix-channel` for
   `nix.channel.enable`, so a flake-only system can turn channels off with `nix-channel #false`
@@ -481,7 +487,8 @@ reproducibility and drift-detection model.
 - Published to crates.io with prebuilt binaries for Linux (gnu and musl) and
   macOS on x86_64 and aarch64.
 
-[Unreleased]: https://github.com/1stvamp/knixl/compare/v1.11.3...HEAD
+[Unreleased]: https://github.com/1stvamp/knixl/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/1stvamp/knixl/compare/v1.11.3...v1.12.0
 [1.11.3]: https://github.com/1stvamp/knixl/compare/v1.11.2...v1.11.3
 [1.11.2]: https://github.com/1stvamp/knixl/compare/v1.11.1...v1.11.2
 [1.11.1]: https://github.com/1stvamp/knixl/compare/v1.11.0...v1.11.1
