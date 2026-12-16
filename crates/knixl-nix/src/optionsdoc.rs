@@ -16,12 +16,19 @@ fn nix_string_escape(s: &str) -> String {
         .replace("${", "\\${")
 }
 
-/// One declared module pin, rendered as `(builtins.getFlake "git+<url>?rev=<rev>").nixosModules."<attr>"`.
+/// One declared module pin, rendered as `(builtins.getFlake "<ref>").nixosModules."<attr>"`.
 fn module_import_expr(url: &str, rev: &str, attr: &str) -> String {
     let url = nix_string_escape(url);
     let rev = nix_string_escape(rev);
     let attr = nix_string_escape(attr);
-    format!("(builtins.getFlake \"git+{url}?rev={rev}\").nixosModules.\"{attr}\"")
+    // A GitHub repo as a `github:` ref hits the same fetcher cache as the flake's own inputs.
+    let flake_ref = match url.strip_prefix("https://github.com/") {
+        Some(repo) if repo.split('/').count() == 2 && !repo.ends_with(".git") => {
+            format!("github:{repo}/{rev}")
+        }
+        _ => format!("git+{url}?rev={rev}"),
+    };
+    format!("(builtins.getFlake \"{flake_ref}\").nixosModules.\"{attr}\"")
 }
 
 /// The build expression: fetch nixpkgs at `nixpkgs_rev`, evaluate `nixos/lib/eval-config.nix`
@@ -37,11 +44,13 @@ fn options_doc_expr(nixpkgs_rev: &str, modules: &[(String, String, String)]) -> 
 
     format!(
         r#"let
-  nixpkgsSrc = builtins.fetchGit {{
-    url = "https://github.com/NixOS/nixpkgs";
-    rev = "{rev}";
-    shallow = true;
-  }};
+  # fetchTree shares the fetcher cache with flake inputs, so a nixpkgs the project's flake
+  # already fetched costs nothing; both give the same store path.
+  nixpkgsSrc =
+    if builtins ? fetchTree then
+      builtins.fetchTree {{ type = "github"; owner = "NixOS"; repo = "nixpkgs"; rev = "{rev}"; }}
+    else
+      builtins.fetchTarball "https://github.com/NixOS/nixpkgs/archive/{rev}.tar.gz";
   eval = import (nixpkgsSrc + "/nixos/lib/eval-config.nix") {{
     system = null;
     modules = [
@@ -75,10 +84,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn expr_embeds_the_pinned_rev_and_shallow_fetch() {
+    fn expr_embeds_the_pinned_rev_as_a_tarball() {
         let expr = options_doc_expr("abc123", &[]);
         assert!(expr.contains("rev = \"abc123\";"));
-        assert!(expr.contains("shallow = true;"));
+        assert!(expr.contains("/archive/abc123.tar.gz"));
         assert!(expr.contains("nixosOptionsDoc"));
     }
 
@@ -99,17 +108,15 @@ mod tests {
                     "default".into(),
                 ),
                 (
-                    "https://github.com/o/r2".into(),
+                    "https://git.example.org/o/r2".into(),
                     "rev2".into(),
                     "custom".into(),
                 ),
             ],
         );
+        assert!(expr.contains("(builtins.getFlake \"github:o/r1/rev1\").nixosModules.\"default\""));
         assert!(expr.contains(
-            "(builtins.getFlake \"git+https://github.com/o/r1?rev=rev1\").nixosModules.\"default\""
-        ));
-        assert!(expr.contains(
-            "(builtins.getFlake \"git+https://github.com/o/r2?rev=rev2\").nixosModules.\"custom\""
+            "(builtins.getFlake \"git+https://git.example.org/o/r2?rev=rev2\").nixosModules.\"custom\""
         ));
     }
 

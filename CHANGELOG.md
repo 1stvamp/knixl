@@ -8,6 +8,11 @@ see `docs/release-changelog.md` for how each entry is written.
 
 ## [Unreleased]
 
+### Changed
+- Building an option set fetches nixpkgs with `fetchTree` where nix has it, which reuses a
+  nixpkgs the project's flake already fetched, and as a tarball otherwise: a cold build takes
+  about 18 seconds rather than 45.
+
 ## [1.12.0] - 2026-12-11
 
 Settings that used to need raw-nix: firewall rules by interface and source, package references
