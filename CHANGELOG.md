@@ -8,6 +8,11 @@ see `docs/release-changelog.md` for how each entry is written.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-16
+
+`check` and `generate` build a missing NixOS option set themselves, so a lock upgraded on
+another machine is validated straight away, and building one is faster.
+
 ### Changed
 - `check` and `generate` build a NixOS option set the lock pins but the local cache is missing,
   e.g. after pulling a lock upgraded elsewhere, and fail if it doesn't match the lock's
@@ -495,7 +500,8 @@ reproducibility and drift-detection model.
 - Published to crates.io with prebuilt binaries for Linux (gnu and musl) and
   macOS on x86_64 and aarch64.
 
-[Unreleased]: https://github.com/1stvamp/knixl/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/1stvamp/knixl/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/1stvamp/knixl/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/1stvamp/knixl/compare/v1.11.3...v1.12.0
 [1.11.3]: https://github.com/1stvamp/knixl/compare/v1.11.2...v1.11.3
 [1.11.2]: https://github.com/1stvamp/knixl/compare/v1.11.1...v1.11.2
