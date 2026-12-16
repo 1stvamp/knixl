@@ -19,15 +19,15 @@ It's deliberately best-effort beyond that. NixOS describes option types as text 
 
 ## Turning it on
 
-The oracle needs the NixOS option set for the nixpkgs commit a host is on, as an `options.json` file in knixl's cache. `knixl upgrade` builds it with Nix: when a host's `nixpkgs release` is first resolved, and on any later `upgrade` that finds one missing. The build takes a minute or so the first time; after that the file is reused by every project on the same commit (it lives in `~/.cache/knixl`, or `$XDG_CACHE_HOME/knixl`).
+The oracle needs the NixOS option set for the nixpkgs commit a host is on, as an `options.json` file in knixl's cache. knixl builds it with Nix: `knixl upgrade` when a host's `nixpkgs release` is first resolved, and `upgrade`, `check` or `generate` when they find the lock names one that isn't in the cache (after pulling a lock someone else upgraded, say). The build takes somewhere between ten seconds and a minute, less when the project's flake has already fetched that nixpkgs; after that the file is reused by every project on the same commit (it lives in `~/.cache/knixl`, or `$XDG_CACHE_HOME/knixl`). `check` and `generate` compare what they build with the `options-hash` in the lock, and fail if the two differ.
 
-So the only thing to do is give each host a `nixpkgs release` and run `knixl upgrade --yes`. Until a host has an option set, `plan`, `generate` and `check` warn that it isn't validated:
+So the only thing to do is give each host a `nixpkgs release` and run `knixl upgrade --yes`. Set `KNIXL_OFFLINE=1` to stop `check` and `generate` building anything (for a quick or offline run); a host with no option set then gets a warning that it isn't validated, as it does from `plan`:
 
 ```
-warning: host "laptop": no NixOS option set for nixpkgs b6018f8..., so its options are not validated: run knixl upgrade --yes to build it
+warning: host "laptop": no NixOS option set for nixpkgs b6018f8..., so its options are not validated: knixl check and knixl generate build it unless KNIXL_OFFLINE is set
 ```
 
-If the build fails (no network, say), `upgrade` carries on and warns. In CI, either cache `~/.cache/knixl` between runs (keyed on `knixl.lock.kdl`) and run `knixl upgrade --yes` when it's missing, or set `KNIXL_OPTIONS_JSON` to the path of a prebuilt `options.json`, which is then used for every host.
+If the build fails (no network, say), knixl carries on and warns. In CI, cache `~/.cache/knixl` between runs (keyed on `knixl.lock.kdl`) so `check` only builds when the lock changes, or set `KNIXL_OPTIONS_JSON` to the path of a prebuilt `options.json`, which is then used for every host.
 
 ## Per-host option sets
 

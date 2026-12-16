@@ -9,6 +9,9 @@ see `docs/release-changelog.md` for how each entry is written.
 ## [Unreleased]
 
 ### Changed
+- `check` and `generate` build a NixOS option set the lock pins but the local cache is missing,
+  e.g. after pulling a lock upgraded elsewhere, and fail if it doesn't match the lock's
+  `options-hash`. `KNIXL_OFFLINE=1` skips the build and keeps the old warning (#166).
 - Building an option set fetches nixpkgs with `fetchTree` where nix has it, which reuses a
   nixpkgs the project's flake already fetched, and as a tarball otherwise: a cold build takes
   about 18 seconds rather than 45.

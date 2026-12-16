@@ -660,7 +660,7 @@ fn build_and_cache_options(
         return Ok(Some(knixl_nix::hash(&bytes)));
     }
     let eval = knixl_nix::nixeval::NixEval::resolve();
-    println!("building the NixOS option set for nixpkgs {rev} (a minute or so)");
+    eprintln!("building the NixOS option set for nixpkgs {rev} (a minute or so)");
     let json = match knixl_nix::optionsdoc::build_options_json(&eval, rev, &tuples) {
         Ok(json) => json,
         Err(knixl_nix::nixeval::NixError::Unavailable(_)) if strict => {
@@ -698,10 +698,11 @@ fn build_and_cache_options(
 /// Build + cache the augmented option set for every effective set THIS RUN changed, recording
 /// each built content's hash into the matching entry of `lock` (the project's `oracle` for the
 /// project-wide default set, a host's `baseline` for its own effective set) (ADR 0008). Called
-/// only on confirmed apply (`upgrade --yes`, a confirmed `install`), mutating a local, not-yet-
-/// written copy of the lock the caller commits: building shells out to nix and writes the cache
+/// on confirmed apply (`upgrade --yes`, a confirmed `install`), mutating a local, not-yet-
+/// written copy of the lock the caller commits, and by `build_missing_oracle_sets` for
+/// `check`/`generate`, which discards the copy. Building shells out to nix and writes the cache
 /// directory, so it must never run from the shared pending pre-pass (which also drives a plain
-/// preview) nor from `plan`/`generate`/`check` (those stay offline).
+/// preview) nor from `plan`.
 ///
 /// `project_modules_changed` marks the project-wide set as changed; `changed_hosts` names hosts
 /// whose own release or module override just changed. A host with no override of its own falls
@@ -755,6 +756,61 @@ pub(crate) fn build_pending_oracle_sets(
         }
     }
     Ok(())
+}
+
+/// Build the option set for each host `check`/`generate` would otherwise leave unvalidated: the
+/// lock already pins these sets, only the local cache is missing them (ADR 0008). The lock is
+/// never written; a built set whose hash differs from the lock's `options-hash` is an error.
+pub(crate) fn build_missing_oracle_sets(ctx: &Ctx) -> Result<(), Code> {
+    let mut built = ctx.lock.clone();
+    if let Err(code) =
+        build_pending_oracle_sets(&ctx.root, &mut built, false, &BTreeSet::new(), false, true)
+    {
+        eprintln!("knixl: set KNIXL_OFFLINE=1 to skip building option sets");
+        return Err(code);
+    }
+    let hosts = knixl_pipeline::install::list_hosts(&ctx.root).unwrap_or_default();
+    let mut mismatch = false;
+    for (host, rev) in &ctx.unvalidated {
+        let (want, got, modules) = match (ctx.lock.baselines.get(host), built.baselines.get(host)) {
+            (Some(w), Some(g)) => {
+                // Same effective set as `build_pending_oracle_sets`: the host's own override, else the project's.
+                let src = hosts
+                    .iter()
+                    .find(|h| &h.name == host)
+                    .and_then(|h| std::fs::read_to_string(&h.path).ok())
+                    .unwrap_or_default();
+                let modules = match knixl_pipeline::project::parse_host_oracle_modules(&src) {
+                    Some(_) => &w.modules,
+                    None => &ctx.lock.oracle.modules,
+                };
+                (&w.options_hash, &g.options_hash, modules)
+            }
+            _ => (
+                &ctx.lock.oracle.options_hash,
+                &built.oracle.options_hash,
+                &ctx.lock.oracle.modules,
+            ),
+        };
+        if !want.is_empty() && got != want {
+            eprintln!(
+                "knixl: host \"{host}\": the NixOS option set built for nixpkgs {rev} hashes to {got}, but the lock records {want}"
+            );
+            // Never leave a set the lock disowns in the cache: a later run would validate against it.
+            let tuples: Vec<(String, String, String)> = modules
+                .iter()
+                .map(|m| (m.url.clone(), m.rev.clone(), m.attr.clone()))
+                .collect();
+            if let Some(path) = knixl_oracle::cache_path_for(rev, &tuples) {
+                let _ = std::fs::remove_file(path);
+            }
+            mismatch = true;
+        }
+    }
+    match mismatch {
+        true => Err(Code::Validation),
+        false => Ok(()),
+    }
 }
 
 /// The nixpkgs rev `choose_strategy` should treat as `host`'s baseline: `pending`'s rev if

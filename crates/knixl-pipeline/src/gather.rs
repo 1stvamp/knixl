@@ -196,7 +196,7 @@ pub fn gather_with_lock(
     };
     for (host, rev) in &unvalidated {
         warnings.push(format!(
-            "host \"{host}\": no NixOS option set for nixpkgs {rev}, so its options are not validated: run knixl upgrade --yes to build it"
+            "host \"{host}\": no NixOS option set for nixpkgs {rev}, so its options are not validated: knixl check and knixl generate build it unless KNIXL_OFFLINE is set"
         ));
     }
     let (mut expected, mut validation_errors) = match generate(

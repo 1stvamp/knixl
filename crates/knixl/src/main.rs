@@ -710,7 +710,17 @@ fn dispatch() -> Code {
             }
         };
     }
-    run(cli, &Ctx::load())
+    let ctx = Ctx::load();
+    if matches!(cli.cmd, Cmd::Check | Cmd::Generate { .. })
+        && !ctx.unvalidated.is_empty()
+        && std::env::var_os("KNIXL_OFFLINE").is_none()
+    {
+        if let Err(code) = crate::resolve::build_missing_oracle_sets(&ctx) {
+            return code;
+        }
+        return run(cli, &Ctx::load());
+    }
+    run(cli, &ctx)
 }
 
 struct Ctx {
