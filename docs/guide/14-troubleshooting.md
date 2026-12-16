@@ -51,7 +51,7 @@ A module listed in `knixl.kdl`'s `modules` block hasn't been fetched yet. `knixl
 
 ## Nothing seems to be validated
 
-If a deliberately wrong option path doesn't fail, look for a warning saying the host has no NixOS option set: `knixl upgrade --yes` builds it. A host with no `nixpkgs release` has no commit to validate against at all, so give it one. [Validation and the oracle](11-validation.md#turning-it-on) has the details.
+If a deliberately wrong option path doesn't fail, look for a warning saying the host has no NixOS option set: `knixl check` builds it, unless `KNIXL_OFFLINE` is set or the build failed (the warning before it says why). A host with no `nixpkgs release` has no commit to validate against at all, so give it one. [Validation and the oracle](11-validation.md#turning-it-on) has the details.
 
 ## The TUI won't start
 

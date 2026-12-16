@@ -119,6 +119,42 @@ fn upgrade_builds_a_missing_base_option_set() {
     assert!(cached.is_file(), "rebuilt");
     let plan = run(&["plan"]);
     assert!(!String::from_utf8_lossy(&plan.stderr).contains("no NixOS option set"));
+
+    // #166: check builds a set the lock already pins, unless KNIXL_OFFLINE is set.
+    fs::remove_file(&cached).unwrap();
+    let offline = Command::new(env!("CARGO_BIN_EXE_knixl"))
+        .arg("check")
+        .current_dir(&root)
+        .env("KNIXL_FORMATTER", "cat")
+        .env("KNIXL_NIX_BUILD", &build)
+        .env("XDG_CACHE_HOME", &cache)
+        .env("KNIXL_OFFLINE", "1")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&offline.stderr).contains("no NixOS option set"));
+    assert!(!cached.is_file(), "KNIXL_OFFLINE builds nothing");
+    let lock_before = fs::read_to_string(root.join("knixl.lock.kdl")).unwrap();
+    let check = run(&["check"]);
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(cached.is_file(), "check built the set");
+    // The fake set is tiny, so validating against it fails: proof that it was used.
+    assert!(stderr.contains("is not a NixOS option"), "{stderr}");
+    assert!(!stderr.contains("no NixOS option set"), "{stderr}");
+    assert_eq!(
+        fs::read_to_string(root.join("knixl.lock.kdl")).unwrap(),
+        lock_before
+    );
+
+    // A built set that does not match the lock's options-hash is an error.
+    fs::remove_file(&cached).unwrap();
+    fs::write(out_dir.join("share/doc/nixos/options.json"), "{}").unwrap();
+    let check = run(&["check"]);
+    assert_eq!(check.status.code(), Some(5));
+    assert!(String::from_utf8_lossy(&check.stderr).contains("but the lock records"));
+    assert!(
+        !cached.is_file(),
+        "a mismatched set is not left in the cache"
+    );
     let _ = fs::remove_file(&resolver);
     let _ = fs::remove_dir_all(&root);
 }

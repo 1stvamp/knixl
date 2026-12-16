@@ -16,6 +16,18 @@ error. `plan`/`generate`/`check` warn for each host generated without an option 
 skipped validation is never silent. They stay offline: building happens only in `upgrade` and
 `install`.
 
+Amended (2026-12-16, #166): `check` and `generate` also build a missing option set, but only one
+the lock already pins (a rev and module pins with an `options-hash`). A lock pulled from
+elsewhere, e.g. a CI job that ran `upgrade --refresh`, otherwise left every other machine
+unvalidated until someone ran `upgrade --yes`, a command meant for changing the lock that here
+changes nothing. Nothing is resolved and the lock is never written, so a change to the declared
+set is still `upgrade`-gated, and `Plan::compute` stays pure: the build runs before planning.
+A built set whose hash differs from the lock's `options-hash` is a validation error. A failed
+build follows the `upgrade` rules (a base set warns, an augmented one is an error).
+`KNIXL_OFFLINE=1` skips the build and keeps the warning. `plan` still only warns. The build
+fetches nixpkgs with `fetchTree` where nix has it, which reuses a nixpkgs the project's flake
+already fetched, and module pins on GitHub as `github:` refs for the same reason.
+
 ## Context
 
 The oracle (ADR 0003) validates every emitted option path against the NixOS option set for

@@ -131,6 +131,7 @@ guest-image "<name>" [system="<platform>"] { ... }
 | --- | --- |
 | `KNIXL_FORMATTER` | The formatter to run. Default: the first of `nixfmt`, `nixfmt-rfc-style` found. |
 | `KNIXL_OPTIONS_JSON` | A prebuilt NixOS `options.json` to validate every host against. |
+| `KNIXL_OFFLINE` | Set to stop `check` and `generate` building a missing NixOS option set; the host is then not validated, with a warning. |
 | `KNIXL_NIX` | The binary `install` uses to evaluate. Default `nix-instantiate`. |
 | `KNIXL_NIX_BUILD` | The binary used for builds (`install --build`, pin trial builds, option sets). Default `nix-build`. |
 | `KNIXL_PIN_RESOLVER` | A command `<bin> <name> <version>` that prints a nixpkgs commit, replacing the nixhub lookup. |
